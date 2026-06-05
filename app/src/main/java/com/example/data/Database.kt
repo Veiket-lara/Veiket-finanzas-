@@ -11,9 +11,10 @@ import androidx.room.RoomDatabase
         PaymentReminder::class,
         SavingsGoal::class,
         BudgetLimit::class,
-        AiNote::class
+        AiNote::class,
+        PayrollConfig::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class FinanceDatabase : RoomDatabase() {
@@ -22,6 +23,7 @@ abstract class FinanceDatabase : RoomDatabase() {
     abstract val savingsGoalDao: SavingsGoalDao
     abstract val budgetLimitDao: BudgetLimitDao
     abstract val aiNoteDao: AiNoteDao
+    abstract val payrollConfigDao: PayrollConfigDao
 
     companion object {
         @Volatile

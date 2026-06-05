@@ -77,3 +77,11 @@ data class AiCommandResult(
     val aiNote: String? = null,
     val message: String
 )
+
+@JsonClass(generateAdapter = true)
+data class ChatMessage(
+    val sender: String, // "user" or "ai"
+    val message: String,
+    val timestamp: Long = System.currentTimeMillis()
+)
+

@@ -12,7 +12,10 @@ import androidx.lifecycle.viewModelScope
 import com.example.R
 import com.example.api.AiCommandResult
 import com.example.api.GeminiService
+import com.example.api.ChatMessage
+import com.example.api.LanServerManager
 import com.example.data.*
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -24,6 +27,36 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
     private val database = FinanceDatabase.getDatabase(context)
     val repository = FinanceRepository(database)
 
+    // LAN Server States
+    private val _isLanServerRunning = MutableStateFlow(LanServerManager.isServerRunning())
+    val isLanServerRunning: StateFlow<Boolean> = _isLanServerRunning.asStateFlow()
+
+    private val _lanServerUrl = MutableStateFlow(LanServerManager.getServerUrl())
+    val lanServerUrl: StateFlow<String?> = _lanServerUrl.asStateFlow()
+
+    fun toggleLanServer() {
+        viewModelScope.launch(Dispatchers.IO) {
+            if (LanServerManager.isServerRunning()) {
+                LanServerManager.stopServer()
+                _isLanServerRunning.value = false
+                _lanServerUrl.value = null
+            } else {
+                LanServerManager.startServer(
+                    context = context,
+                    financeRepository = repository,
+                    onStarted = { url ->
+                        _isLanServerRunning.value = true
+                        _lanServerUrl.value = url
+                    },
+                    onError = { err ->
+                        _isLanServerRunning.value = false
+                        _lanServerUrl.value = null
+                    }
+                )
+            }
+        }
+    }
+
     // UI States
     val transactions = repository.transactions.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val reminders = repository.reminders.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -31,6 +64,8 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
     val budgetLimit = repository.budgetLimit.map { it?.monthlyLimit ?: 5000.0 }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 5000.0)
     val aiNotes = repository.aiNotes.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val payrollConfig = repository.payrollConfig.map { it ?: PayrollConfig() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), PayrollConfig())
 
     // Financial calculations
     val totalIncome = transactions.map { list ->
@@ -62,6 +97,16 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
     // AI speech transcription and response states
     private val _aiResponse = MutableStateFlow<String?>(null)
     val aiResponse: StateFlow<String?> = _aiResponse.asStateFlow()
+
+    private val _chatMessages = MutableStateFlow<List<ChatMessage>>(
+        listOf(
+            ChatMessage(
+                sender = "ai",
+                message = "¡Hola! Soy tu Asistente Financiero Inteligente IA. ¿En qué podemos trabajar hoy? Puedes pedirme agregar gastos, programar recordatorios de pago, planear metas de ahorro, o hacerme preguntas para planificar tus finanzas y presupuesto."
+            )
+        )
+    )
+    val chatMessages: StateFlow<List<ChatMessage>> = _chatMessages.asStateFlow()
 
     private val _isAiLoading = MutableStateFlow(false)
     val isAiLoading: StateFlow<Boolean> = _isAiLoading.asStateFlow()
@@ -193,10 +238,15 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
     }
 
     /**
-     * Executes the direct actions parsed from Gemini AI
+     * Executes the direct actions parsed from Gemini AI with Chat Context
      */
     fun processVoiceCommand(command: String) {
         if (command.isBlank()) return
+        
+        // Add user command to chat messages list
+        val userMsg = ChatMessage(sender = "user", message = command)
+        _chatMessages.value = _chatMessages.value + userMsg
+
         _isAiLoading.value = true
         _aiResponse.value = null
 
@@ -217,10 +267,18 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
                     }
                 """.trimIndent()
 
-                val result = GeminiService.parseVoiceCommand(command, contextSummary)
+                // Call GeminiService with command, history (excluding current user command to avoid repetition, or including it), and context
+                val historyToPass = _chatMessages.value.dropLast(1)
+                val result = GeminiService.parseVoiceCommand(command, historyToPass, contextSummary)
                 applyAiActionResult(result)
+                
+                // Add AI response to chat messages list
+                val aiMsg = ChatMessage(sender = "ai", message = result.message)
+                _chatMessages.value = _chatMessages.value + aiMsg
             } catch (e: Exception) {
-                _aiResponse.value = "Error al procesar el comando: ${e.localizedMessage}"
+                val errMsg = "Error al procesar el comando: ${e.localizedMessage}"
+                _aiResponse.value = errMsg
+                _chatMessages.value = _chatMessages.value + ChatMessage(sender = "ai", message = errMsg)
             } finally {
                 _isAiLoading.value = false
             }
@@ -411,6 +469,12 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun updateManualTransaction(transaction: Transaction) {
+        viewModelScope.launch {
+            repository.updateTransaction(transaction)
+        }
+    }
+
     fun updateBudgetLimit(limit: Double) {
         viewModelScope.launch {
             repository.setBudgetLimit(limit)
@@ -449,8 +513,97 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun updatePayrollConfig(amount: Double, payDayOfWeek: Int) {
+        viewModelScope.launch {
+            repository.updatePayrollConfig(amount, payDayOfWeek)
+        }
+    }
+
+    fun registerPayrollIncome() {
+        viewModelScope.launch {
+            val config = repository.getPayrollConfigValue()
+            repository.insertTransaction(
+                Transaction(
+                    title = "Sueldo de Nómina Semanal",
+                    amount = config.amount,
+                    type = "INCOME",
+                    category = "Nómina",
+                    date = System.currentTimeMillis()
+                )
+            )
+        }
+    }
+
+    fun addScheduledReminder(title: String, amount: Double, recurrenceType: String, recurrenceDay: Int) {
+        viewModelScope.launch {
+            val cal = Calendar.getInstance()
+            if (recurrenceType == "MONTHLY") {
+                val todayDay = cal.get(Calendar.DAY_OF_MONTH)
+                if (todayDay > recurrenceDay) {
+                    cal.add(Calendar.MONTH, 1)
+                }
+                val maxDay = cal.getActualMaximum(Calendar.DAY_OF_MONTH)
+                cal.set(Calendar.DAY_OF_MONTH, minOf(recurrenceDay, maxDay))
+                cal.set(Calendar.HOUR_OF_DAY, 12)
+                cal.set(Calendar.MINUTE, 0)
+                cal.set(Calendar.SECOND, 0)
+                cal.set(Calendar.MILLISECOND, 0)
+            } else if (recurrenceType == "WEEKLY") {
+                val currentDayOfWeek = cal.get(Calendar.DAY_OF_WEEK)
+                var daysToWait = recurrenceDay - currentDayOfWeek
+                if (daysToWait < 0) {
+                    daysToWait += 7
+                }
+                cal.add(Calendar.DAY_OF_YEAR, daysToWait)
+                cal.set(Calendar.HOUR_OF_DAY, 12)
+                cal.set(Calendar.MINUTE, 0)
+                cal.set(Calendar.SECOND, 0)
+                cal.set(Calendar.MILLISECOND, 0)
+            } else {
+                cal.add(Calendar.DAY_OF_YEAR, 1)
+            }
+            repository.insertReminder(
+                PaymentReminder(
+                    title = title,
+                    amount = amount,
+                    dueDate = cal.timeInMillis,
+                    isRecurring = recurrenceType != "ONCE",
+                    recurrenceType = recurrenceType,
+                    recurrenceDay = recurrenceDay
+                )
+            )
+        }
+    }
+
+    fun addManualReminderWithDate(title: String, amount: Double, timestamp: Long) {
+        viewModelScope.launch {
+            repository.insertReminder(
+                PaymentReminder(
+                    title = title,
+                    amount = amount,
+                    dueDate = timestamp,
+                    isRecurring = false,
+                    recurrenceType = "ONCE",
+                    recurrenceDay = 1
+                )
+            )
+        }
+    }
+
+    fun updateGoalAmount(goal: SavingsGoal, newAmount: Double) {
+        viewModelScope.launch {
+            repository.updateGoal(goal.copy(currentAmount = newAmount))
+        }
+    }
+
     fun clearAiResponse() {
         _aiResponse.value = null
+        _chatMessages.value = listOf(
+            ChatMessage(
+                sender = "ai",
+                message = "¡Hola! Soy tu Asistente Financiero Inteligente IA. ¿En qué podemos trabajar hoy? Puedes pedirme agregar gastos, programar recordatorios de pago, planear metas de ahorro, o hacerme preguntas para planificar tus finanzas y presupuesto."
+            )
+        )
     }
 
     fun dismissPredictiveAnalysis() {
@@ -466,6 +619,18 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
     fun deleteReminder(reminder: PaymentReminder) {
         viewModelScope.launch {
             repository.deleteReminder(reminder)
+        }
+    }
+
+    fun updateReminder(reminder: PaymentReminder) {
+        viewModelScope.launch {
+            repository.updateReminder(reminder)
+        }
+    }
+
+    fun updateGoal(goal: SavingsGoal) {
+        viewModelScope.launch {
+            repository.updateGoal(goal)
         }
     }
 

@@ -51,9 +51,13 @@ object GeminiService {
     }
 
     /**
-     * Parses natural language command into a structured database actions
+     * Parses natural language command into structured database actions taking chat history context into account
      */
-    suspend fun parseVoiceCommand(command: String, currentContextJson: String): AiCommandResult = withContext(Dispatchers.IO) {
+    suspend fun parseVoiceCommand(
+        command: String,
+        chatHistory: List<ChatMessage>,
+        currentContextJson: String
+    ): AiCommandResult = withContext(Dispatchers.IO) {
         val apiKey = getApiKey()
         if (apiKey.isEmpty() || apiKey == "MY_GEMINI_API_KEY") {
             return@withContext AiCommandResult(
@@ -62,9 +66,15 @@ object GeminiService {
             )
         }
 
+        val historyStr = chatHistory.joinToString("\n") { msg ->
+            val roleName = if (msg.sender == "user") "Usuario" else "Asistente IA"
+            "- $roleName: ${msg.message}"
+        }
+
         val systemPrompt = """
             Eres el Asistente Financiero de Inteligencia Artificial para la app 'Finanzas IA'. 
             Tu rol es procesar comandos en español para CRUD (crear, leer, actualizar, eliminar) sobre transacciones, metas de ahorro, presupuesto y recordatorios de pago.
+            También conversas amigablemente con el usuario, diseñando planes financieros y realizando ajustes en su presupuesto en base a lo acordado.
             
             Además, debes responder con un formato JSON estructurado que coincida exactamente con la clase Kotlin 'AiCommandResult':
             {
@@ -75,7 +85,7 @@ object GeminiService {
               "budgetLimit": 5000.0 (o null),
               "targetId": 12 (id numérico si se solicita eliminar/editar, o null),
               "aiNote": "Nota que tomó el sistema" (o null),
-              "message": "Mensaje en español amigable para mostrar al usuario confirmando la acción."
+              "message": "Mensaje en español amigable para mostrar al usuario respondiendo a su diálogo o confirmando la acción realizada."
             }
             
             Reglas de interpretación:
@@ -83,12 +93,15 @@ object GeminiService {
             - "ingreso", "recibí", "me pagaron", "sueldo", "gané", "depositaron" se interpretan como INCOME.
             - Categorías comunes: "Comida", "Transporte", "Servicios", "Entretenimiento", "Salud", "Educación", "Sueldo", "Otros".
             - Metas de ahorro: si dicen "ahorrar para un coche", "nueva meta coche" -> ADD_SAVINGS_GOAL.
-            - Presupuesto mensual: "establecer presupuesto en 5000", "cambiar límite a 4000" -> SET_BUDGET_LIMIT.
+            - Presupuesto mensual: "establecer presupuesto en 5000", "cambiar límite a 4000" o "súbelo a 7000" -> SET_BUDGET_LIMIT.
             - Si piden eliminar: "borra el gasto con id 4" o "eliminar meta de coche" -> DELETE_TRANSACTION o DELETE_SAVINGS_GOAL con el id correcto (identifícalo si es posible del contexto provisto, o devuelve el id o indica en el mensaje que se requiere especificar).
-            - Si el comando es una conversación general sobre finanzas sin acción directa, usa "CONVERSATIONAL".
+            - Si el comando es una conversación general sobre finanzas, planeación o consejos sin acción directa, usa "CONVERSATIONAL".
             
             Contexto actual de la base de datos (se provee para hacer búsquedas inteligentes o mapeos de títulos/ids):
             $currentContextJson
+            
+            Historial de conversación reciente (úsalo para mantener la coherencia de lo que se platica, responder a preguntas previas y realizar ajustes colaborativos):
+            $historyStr
             
             Cualquier fecha o límite devuélvelo como timestamp de milisegundos. Usa la fecha de hoy para calcular plazos. El año actual es 2026.
             DEVUELVE ÚNICAMENTE EL OBJETO JSON VÁLIDO. NO rodees el JSON con bloques markdown como ```json o ```.

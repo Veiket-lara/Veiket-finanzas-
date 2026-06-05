@@ -95,3 +95,15 @@ interface AiNoteDao {
     @Query("DELETE FROM ai_notes")
     suspend fun deleteAll()
 }
+
+@Dao
+interface PayrollConfigDao {
+    @Query("SELECT * FROM payroll_configs WHERE id = 1")
+    fun getPayrollFlow(): Flow<PayrollConfig?>
+
+    @Query("SELECT * FROM payroll_configs WHERE id = 1")
+    suspend fun getPayroll(): PayrollConfig?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertPayroll(payroll: PayrollConfig)
+}

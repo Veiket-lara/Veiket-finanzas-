@@ -2,21 +2,20 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Sleek Interface Theme
-val DarkBackground = Color(0xFF121212)
-val DarkSurface = Color(0xFF2B2930)
-val ItemSurface = Color(0xFF1C1B1F)
-val DarkBorder = Color(0xFF49454F)
+// Elegant Ice Pastel Blue Theme
+val DarkBackground = Color(0xFFEDF2F7) // Very clean, light blue-grey pastel background canvas
+val DarkSurface = Color(0xFFFFFFFF) // High-contrast crisp white container card background
+val ItemSurface = Color(0xFFE2EBF4) // Secondary light pastel ice blue for structured items
+val DarkBorder = Color(0xFFCBDDF0) // Premium soft blue-grey lines / borders
 
-val EmeraldPrimary = Color(0xFFD0BCFF) // Purple Accent
-val EmeraldLight = Color(0xFFEADDFF) // Lilac Accent
-val EmeraldGlow = Color(0xFF4F378B) // Deep Violet Accent
+val EmeraldPrimary = Color(0xFF1E40AF) // Royal blue for reliable primary elements (M3 contrasts)
+val EmeraldLight = Color(0xFFDBEAFE) // Soft pastel blue accent for chips or highlights
+val EmeraldGlow = Color(0xFF1D4ED8) // Deep vivid cobalt blue for key highlights
 
-val CrimsonExpense = Color(0xFFF2B8B5) // Pastel Salmon
-val PurpleAi = Color(0xFF4F378B)
-val PurpleAiLight = Color(0xFFD0BCFF)
+val CrimsonExpense = Color(0xFFDC2626) // Vivid red tone for warnings/expenses with excellent visibility
+val PurpleAi = Color(0xFF3B82F6) // Sleek Gemini blue for active AI states & assistant commands
+val PurpleAiLight = Color(0xFFEFF6FF) // Very soft sky-blue gradient tone
 
-val TextPrimary = Color(0xFFE6E1E5)
-val TextSecondary = Color(0xFFCAC4D0)
-val TextMuted = Color(0xFF938F99)
-
+val TextPrimary = Color(0xFF0F172A) // Ultra-deep slate navy for flawless typography readability
+val TextSecondary = Color(0xFF334155) // Dark slate grey for medium hierarchy descriptions
+val TextMuted = Color(0xFF475569) // Charcoal grey for quiet labels or status keys to avoid fading

@@ -9,6 +9,7 @@ class FinanceRepository(private val database: FinanceDatabase) {
     val savingsGoals: Flow<List<SavingsGoal>> = database.savingsGoalDao.getAllGoalsFlow()
     val budgetLimit: Flow<BudgetLimit?> = database.budgetLimitDao.getBudgetLimitFlow()
     val aiNotes: Flow<List<AiNote>> = database.aiNoteDao.getAllNotesFlow()
+    val payrollConfig: Flow<PayrollConfig?> = database.payrollConfigDao.getPayrollFlow()
 
     // Non-flow suspended methods for direct fetching (often needed for Gemini summaries)
     suspend fun getAllTransactions() = database.transactionDao.getAllTransactions()
@@ -16,6 +17,7 @@ class FinanceRepository(private val database: FinanceDatabase) {
     suspend fun getAllGoals() = database.savingsGoalDao.getAllGoals()
     suspend fun getBudgetLimitValue() = database.budgetLimitDao.getBudgetLimit()?.monthlyLimit ?: 5000.0
     suspend fun getAllNotes() = database.aiNoteDao.getAllNotes()
+    suspend fun getPayrollConfigValue() = database.payrollConfigDao.getPayroll() ?: PayrollConfig()
 
     // Transaction mutations
     suspend fun insertTransaction(transaction: Transaction) {
@@ -84,5 +86,10 @@ class FinanceRepository(private val database: FinanceDatabase) {
 
     suspend fun clearAllNotes() {
         database.aiNoteDao.deleteAll()
+    }
+
+    // Payroll mutations
+    suspend fun updatePayrollConfig(amount: Double, payDayOfWeek: Int) {
+        database.payrollConfigDao.insertPayroll(PayrollConfig(amount = amount, payDayOfWeek = payDayOfWeek))
     }
 }
